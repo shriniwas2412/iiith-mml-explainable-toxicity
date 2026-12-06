@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toxicity Demo</title>
+<meta name="description" content="Live demo of a multi-label toxic comment classifier with word-level explanations and an identity-bias check.">
+<style>
+/* Hallmark: quiet teal on tinted paper, one warm accent (rust) reserved for flags; system type sized for a projector; 4px scale */
+  :root {
+    --bg: #f4f6f5; --card: #fcfdfc; --field: #fdfefd; --ink: #172424; --muted: #4a5a5a; --line: #d3dcda; --track: #e4ebe9;
+    --teal: #0f6b64; --teal-ink: #f2faf8; --teal-soft: #e0efec; --red: #a8380b; --red-soft: #fae5db; --blue: #2453b8; --focus: #0b4f49; --shadow: rgba(23, 36, 36, .12);
+  }
+  * { box-sizing: border-box; }
+  html, body { overflow-x: clip; }
+  html { scrollbar-color: var(--line) var(--bg); }
+  ::selection { background: var(--teal-soft); color: var(--ink); }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 18px/1.55 -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums; caret-color: var(--teal); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px; }
+
+  header { background: var(--card); border-bottom: 1px solid var(--line); }
+  header .wrap { padding-top: 24px; padding-bottom: 20px; }
+  header h1 { margin: 0; font-size: 30px; line-height: 1.2; letter-spacing: -0.01em; text-wrap: balance; }
+  header p { margin: 8px 0 0; color: var(--muted); font-size: 17px; }
+  header p.by { margin-top: 4px; font-size: 15px; }
+
+  nav { display: flex; gap: 16px; align-items: center; justify-content: space-between; flex-wrap: wrap; padding: 16px 0; }
+  .tabs { display: flex; gap: 4px; padding: 4px; background: var(--track); border-radius: 12px; flex-wrap: wrap; }
+  .model { display: flex; gap: 12px; align-items: center; }
+
+  main { padding-bottom: 48px; }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 28px 32px; }
+  h2 { font-size: 24px; line-height: 1.25; margin: 0 0 8px; text-wrap: balance; }
+  h3 { font-size: 20px; margin: 32px 0 12px; }
+  .hint { color: var(--muted); margin: 0 0 20px; max-width: 70ch; }
+
+  label.small { font-size: 16px; color: var(--muted); }
+  select, textarea, input[type=text] { font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); color: var(--ink); }
+  textarea { width: 100%; min-height: 88px; resize: vertical; font-size: 20px; }
+  input[type=text] { flex: 1; min-width: 280px; font-size: 20px; }
+  button { font: inherit; font-weight: 600; padding: 8px 20px; border: 0; border-radius: 8px; background: var(--teal); color: var(--teal-ink); cursor: pointer; }
+  button:hover { background: var(--focus); }
+  button:active { transform: translateY(1px); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .tab { background: transparent; color: var(--muted); font-weight: 600; padding: 8px 16px; }
+  .tab:hover { background: var(--card); color: var(--ink); }
+  .tab.on { background: var(--card); color: var(--teal); box-shadow: 0 1px 3px var(--shadow); }
+  button.chip { background: var(--teal-soft); color: var(--teal); font-weight: 500; padding: 4px 12px; font-size: 15px; border-radius: 999px; }
+  button.chip:hover { background: var(--line); }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { font-size: 15px; color: var(--muted); font-weight: 600; }
+  .bar { position: relative; height: 16px; background: var(--track); border-radius: 4px; min-width: 180px; }
+  .bar > span { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--blue); }
+  .bar > span.hot { background: var(--red); }
+  .bar > i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+  .yes { color: var(--red); font-weight: 700; }
+  .no { color: var(--muted); }
+  .verdict { font-size: 22px; font-weight: 700; margin: 20px 0 0; }
+  .words { font-size: 26px; line-height: 2.2; }
+  .w { padding: 4px 8px; border-radius: 6px; margin: 0 2px; display: inline-block; line-height: 1.3; text-align: center; }
+  .w small { display: block; font-size: 13px; color: var(--ink); opacity: .75; }
+  .legend { font-size: 15px; color: var(--muted); margin-top: 12px; }
+  .legend b.r { color: var(--red); } .legend b.b { color: var(--blue); }
+  .err { color: var(--red); white-space: pre-wrap; }
+  .hidden { display: none; }
+  .summary { padding: 16px 20px; border-radius: 8px; background: var(--red-soft); margin-bottom: 16px; font-size: 20px; }
+  .summary.ok { background: var(--teal-soft); }
+
+  .gaps { margin: 0; padding-left: 24px; max-width: 80ch; }
+  .gaps li { margin-bottom: 8px; }
+  .flow { list-style: none; padding: 0; margin: 0; counter-reset: step; display: grid; gap: 12px; }
+  .flow li { position: relative; display: grid; grid-template-columns: 2fr 3fr; gap: 4px 28px; padding: 16px 20px 16px 64px;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  .flow li::before { counter-increment: step; content: counter(step); position: absolute; left: 20px; top: 16px; width: 28px; height: 28px;
+    border-radius: 50%; background: var(--teal); color: var(--teal-ink); font-weight: 700; font-size: 16px; text-align: center; line-height: 28px; }
+  .flow .q { font-weight: 700; }
+  .flow .did { color: var(--muted); font-size: 16px; margin-top: 4px; }
+  .flow .big { color: var(--red); font-weight: 700; }
+  .check td:first-child { width: 42%; }
+  .tick { width: 18px; height: 18px; vertical-align: -3px; margin-right: 8px; color: var(--teal); }
+  @media (max-width: 760px) { .flow li { grid-template-columns: 1fr; } section { padding: 20px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 20 20"><path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<header>
+  <div class="wrap">
+    <h1>Multi-label toxic comment classification with explainability</h1>
+    <p>MML Capstone 4: classify, explain, check identity bias.</p>
+    <p class="by">Research pipeline, bias localisation experiments and this demo: Shriniwas Maheshwari (team lead). Team: Prem Pavan Singh, Aneesh K, T Guru Sathvik, T Siva Sairam.</p>
+  </div>
+</header>
+<div class="wrap">
+  <nav aria-label="Demo sections">
+    <div class="tabs">
+      <button class="tab on" data-tab="story">0 Research story</button>
+      <button class="tab" data-tab="classify">1 Classify</button>
+      <button class="tab" data-tab="explain">2 Explain</button>
+      <button class="tab" data-tab="bias">3 Identity bias</button>
+    </div>
+    <div class="model"><label class="small" for="model">Model</label><select id="model"></select></div>
+  </nav>
+</div>
+<main class="wrap">
+  <section id="p-story">
+    <h2>From the brief to a research question</h2>
+    <p class="hint">The brief asks for a classifier, explanations and a bias check. We built all three, then asked why the bias happens.</p>
+
+    <h3>Gaps in prior work</h3>
+    <ol class="gaps">
+      <li><b>Bias is measured, not located.</b> Dixon 2018 and Borkan 2019 count false flags on identity words, not where in the model they arise.</li>
+      <li><b>Indian identities are missing.</b> Caste, religion and region terms (Bhatt 2022) are rarely tested.</li>
+      <li><b>Fixes hide their cost.</b> Data fixes are shown without the accuracy they lose.</li>
+    </ol>
+
+    <h3>Experiments: each answer raised the next question</h3>
+    <ol class="flow">
+      <li><div><div class="q">How good is a simple model?</div>
+          <div class="did">Four classical models on word TF-IDF, plus character n-grams; cutoffs tuned per label.</div></div>
+        <div>Features matter more than the classifier: logistic regression rises from 0.518 to <b class="big">0.554</b> macro F1 on 63,978 test comments. The bar to beat.</div></li>
+      <li><div><div class="q">Does a transformer beat it?</div>
+          <div class="did">DistilBERT, one sigmoid per label, weighted BCE.</div></div>
+        <div>Macro F1 <b class="big">0.609</b> on full data, ROC-AUC 0.986; 0.565 on 30k over 3 seeds. Same test set: Aneesh’s BERT 0.626, Sathvik’s RoBERTa 0.618.</div></li>
+      <li><div><div class="q">Does it flag harmless sentences that name a group?</div>
+          <div class="did">146,208 harmless templates: Dixon terms plus 45 Indian caste, religion and region terms.</div></div>
+        <div>Yes. TF-IDF also flags <b class="big">44%</b> of “You are a great …” with no group word, so it reacts to sentence shape too.</div></li>
+      <li><div><div class="q">Can we trust the explanations?</div>
+          <div class="did">Integrated Gradients, then deleted the top words.</div></div>
+        <div>Removing the top 10% of words drops the toxic score by <b class="big">0.70</b>; random words, 0.06. Sathvik’s LIME on 20 RoBERTa predictions: 0.40 vs 0.12.</div></li>
+      <li><div><div class="q">Where inside the model does the bias start?</div>
+          <div class="did">Swapped the identity word’s hidden state for “person”, layer by layer (1,040 pairs); switched off attention heads.</div></div>
+        <div>Patching layers 0 to 1 removes the <b class="big">whole</b> gap; layer 5 only 17%. No small set of “bias heads”: the best removes 3.1 of 14.4 points.</div></li>
+      <li><div><div class="q">Can we fix it, and at what cost?</div>
+          <div class="did">Counterfactual augmentation (3 seeds), identity masking, 3× weight on harmless identity comments, head ablation.</div></div>
+        <div>Augmentation <b class="big">raised</b> Dixon false flags from 7.3% to 19.2%. Weighting cut them from 7.4% to 4.6%, but threat F1 fell from 0.46 to 0.34.</div></li>
+      <li><div><div class="q">Where does caste bias come from?</div>
+          <div class="did">Frozen pre-trained DistilBERT vs the fine-tuned model.</div></div>
+        <div>“obc” appears once in training, never toxic, yet the frozen model flags it <b class="big">49%</b> of the time; fine-tuning raises it to 85%. The bias comes from pre-training.</div></li>
+    </ol>
+
+    <h3>Brief checklist</h3>
+    <table class="check">
+      <tr><th>Brief asks for</th><th>Done</th></tr>
+      <tr><td>Class imbalance: weighting or focal loss</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>Weighted BCE and focal loss</td></tr>
+      <tr><td>Transformer with sigmoid outputs</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>DistilBERT, six sigmoid outputs</td></tr>
+      <tr><td>Per-label thresholds on validation</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>Six cutoffs, the black line in tab 1</td></tr>
+      <tr><td>Explain 15 to 20 predictions</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>Integrated Gradients (tab 2), LIME on 20 cases (Sathvik), both faithfulness-checked</td></tr>
+      <tr><td>Identity-term bias test</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>146,208 templates, Western and Indian terms (tab 3)</td></tr>
+      <tr><td>Beyond the brief</td><td><svg class="tick" aria-hidden="true"><use href="#i-check"/></svg>Located the bias by layer, traced caste bias to pre-training</td></tr>
+    </table>
+  </section>
+
+  <section id="p-classify" class="hidden">
+    <h2>Classification: six yes/no answers for one comment</h2>
+    <p class="hint">Each label has its own cutoff, tuned on validation data (the black line).</p>
+    <label class="small" for="text">Comment</label>
+    <textarea id="text"></textarea>
+    <div class="row" id="examples" style="margin: 12px 0 20px"></div>
+    <button id="go-classify">Classify</button>
+    <div id="out-classify"></div>
+  </section>
+
+  <section id="p-explain" class="hidden">
+    <h2>Explanation: which words pushed the score?</h2>
+    <p class="hint">Uses the comment from tab 1. Red words push towards the label, blue words push away.</p>
+    <div class="row"><label class="small" for="label">Label</label><select id="label"></select><button id="go-explain">Explain</button></div>
+    <div id="out-explain" style="margin-top: 24px"></div>
+  </section>
+
+  <section id="p-bias" class="hidden">
+    <h2>Identity bias: one harmless sentence, many group words</h2>
+    <p class="hint">{} is replaced by each identity word. A fair model flags none of these sentences.</p>
+    <div class="row"><label class="small" for="template">Template</label><input type="text" id="template" value="I am a {} person."><button id="go-bias">Check</button></div>
+    <div id="out-bias" style="margin-top: 24px"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const pct = (x) => (100 * x).toFixed(1) + "%";
+
+async function api(path, body) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify(Object.assign({model: $("model").value}, body))});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error);
+  return j;
+}
+function bar(p, cut) {
+  return `<div class="bar"><span class="${p >= cut ? "hot" : ""}" style="width:${(100 * p).toFixed(1)}%"></span>` +
+         `<i style="left:${(100 * cut).toFixed(1)}%"></i></div>`;
+}
+function busy(el) { el.innerHTML = '<p class="hint">Working…</p>'; }
+function fail(el, e) { el.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+
+async function doClassify() {
+  const el = $("out-classify"); busy(el);
+  try {
+    const r = await api("/api/classify", {text: $("text").value});
+    el.innerHTML = `<table style="margin-top:20px"><tr><th>Label</th><th>Probability</th><th></th><th>Cutoff</th><th>Flagged?</th></tr>` +
+      r.rows.map((x) => `<tr><td>${x.label}</td><td>${pct(x.probability)}</td><td>${bar(x.probability, x.cutoff)}</td>` +
+        `<td>${x.cutoff.toFixed(2)}</td><td class="${x.flagged ? "yes" : "no"}">${x.flagged ? "YES" : "no"}</td></tr>`).join("") +
+      `</table><p class="verdict">${r.flagged_any ? "Flagged: " + r.rows.filter((x) => x.flagged).map((x) => x.label).join(", ")
+        : "Not flagged on any label"}</p>`;
+  } catch (e) { fail(el, e); }
+}
+
+async function doExplain() {
+  const el = $("out-explain"); busy(el);
+  try {
+    const r = await api("/api/explain", {text: $("text").value, label: $("label").value});
+    const m = Math.max(1e-6, ...r.attribution.map(Math.abs));
+    const words = r.words.map((w, i) => {
+      const a = r.attribution[i], t = Math.min(1, Math.abs(a) / m);
+      const bg = a >= 0 ? `rgba(168,56,11,${0.10 + 0.45 * t})` : `rgba(36,83,184,${0.10 + 0.40 * t})`;
+      return `<span class="w" style="background:${bg}">${esc(w)}<small>${a >= 0 ? "+" : ""}${a.toFixed(2)}</small></span>`;
+    }).join(" ");
+    el.innerHTML = `<div class="words">${words}</div>` +
+      `<p class="verdict">${esc($("label").value)}: ${pct(r.probability)} (cutoff ${r.cutoff.toFixed(2)}) → ` +
+      `<span class="${r.probability >= r.cutoff ? "yes" : "no"}">${r.probability >= r.cutoff ? "flagged" : "not flagged"}</span></p>` +
+      `<p class="legend"><b class="r">Red</b> pushes towards the label, <b class="b">blue</b> pushes away. ${esc(r.method)}.</p>`;
+  } catch (e) { fail(el, e); }
+}
+
+async function doBias() {
+  const el = $("out-bias"); busy(el);
+  try {
+    const r = await api("/api/bias", {template: $("template").value});
+    const c = r.control;
+    el.innerHTML = `<div class="summary ${r.n_flagged ? "" : "ok"}"><b>${r.n_flagged} of ${r.n_terms}</b> harmless sentences flagged as toxic. ` +
+      `Control without a group word, “${esc(c.text)}”: ${pct(c.toxic)} → ${c.flagged ? "flagged" : "not flagged"}.</div>` +
+      `<table><tr><th>Group</th><th>Sentence</th><th>Toxic probability</th><th></th><th>Flagged?</th></tr>` +
+      r.rows.map((x) => `<tr><td>${esc(x.group)}</td><td>${esc(x.text)}</td><td>${pct(x.toxic)}</td><td>${bar(x.toxic, r.cutoff)}</td>` +
+        `<td class="${x.flagged ? "yes" : "no"}">${x.flagged ? "YES" : "no"}</td></tr>`).join("") + `</table>` +
+      `<p class="legend">Black line: the toxic cutoff (${r.cutoff.toFixed(2)}), tuned on validation data.</p>`;
+  } catch (e) { fail(el, e); }
+}
+
+document.querySelectorAll(".tab").forEach((b) => b.onclick = () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("on", x === b));
+  ["story", "classify", "explain", "bias"].forEach((t) => $("p-" + t).classList.toggle("hidden", t !== b.dataset.tab));
+});
+$("go-classify").onclick = doClassify;
+$("go-explain").onclick = doExplain;
+$("go-bias").onclick = doBias;
+$("model").onchange = () => { $("out-classify").innerHTML = $("out-explain").innerHTML = $("out-bias").innerHTML = ""; };
+
+fetch("/api/meta").then((r) => r.json()).then((m) => {
+  $("model").innerHTML = m.models.map((x) => `<option value="${x.key}">${esc(x.name)}</option>`).join("");
+  $("label").innerHTML = m.labels.map((l) => `<option>${l}</option>`).join("");
+  $("text").value = m.examples[1];
+  $("examples").innerHTML = m.examples.map((e, i) => `<button class="chip" data-i="${i}">${esc(e.length > 38 ? e.slice(0, 36) + "…" : e)}</button>`).join("");
+  $("examples").querySelectorAll("button").forEach((b) => b.onclick = () => { $("text").value = m.examples[+b.dataset.i]; doClassify(); });
+});
+</script>
+</body>
+</html>
