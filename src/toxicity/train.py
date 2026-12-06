@@ -73,6 +73,7 @@ def train_model(
     device: str | None = None,
     log_every: int = 100,
     sample_weight: np.ndarray | None = None,
+    extra_config: dict | None = None,
 ) -> dict:
     """Train, evaluate on `val_df` after each epoch and keep the best epoch.
 
@@ -82,6 +83,7 @@ def train_model(
 
     `sample_weight` (one value per training row) scales each comment's loss, as in
     Vaidya et al. (2020); with all weights 1 the loss equals the unweighted mean.
+    `extra_config` is merged into run_config.json (e.g. the mitigation settings).
     """
     model_cfg, train_cfg = cfg["model"], cfg["train"]
     set_seed(cfg["seed"])
@@ -137,6 +139,7 @@ def train_model(
         "upweighted_rows": int((weights != 1.0).sum()),
         "val_rows": len(val_df),
         "torch": torch.__version__,
+        **(extra_config or {}),
     }
     (out_dir / "run_config.json").write_text(json.dumps(run_config, indent=2))
 

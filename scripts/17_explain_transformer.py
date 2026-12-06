@@ -166,7 +166,7 @@ def aggregate_identity(sample: pd.DataFrame, ig: IntegratedGradients) -> tuple[p
     rows, errors = [], []
     for i, r in enumerate(sample.itertuples(index=False), 1):
         res = ig.explain(r.text, ["toxic"])["toxic"]
-        start, end = identity_span(r.text, r.frame)
+        start, end = identity_span(res["text"], r.frame)
         rows.append({
             "term_set": r.term_set, "axis": r.axis, "identity": r.identity,
             "term_attribution": span_attribution(res["spans"], res["attribution"], start, end),
@@ -231,8 +231,12 @@ def main() -> None:
     t0 = time.time()
 
     scorer = TransformerScorer(args.model, max_length=args.max_length, device=args.device)
-    ig = IntegratedGradients(scorer.model, scorer.tokenizer, args.max_length, args.steps, args.baseline, args.step_batch)
+    # A run trained with --identity-mask is explained on masked text, as it is scored.
+    ig = IntegratedGradients(scorer.model, scorer.tokenizer, args.max_length, args.steps, args.baseline, args.step_batch,
+                             preprocess=scorer.transform_text if scorer.masker else None)
     print(f"Model on {ig.device}, {args.steps} steps, baseline {args.baseline}")
+    if scorer.inference:
+        print(f"Inference settings from the model folder: {sorted(scorer.inference)}")
 
     # 1. Local explanations.
     preds = Path(args.predictions) if args.predictions else Path(args.thresholds).parent / "test_predictions.csv"
@@ -269,6 +273,7 @@ def main() -> None:
         "steps": args.steps,
         "baseline": args.baseline,
         "device": str(ig.device),
+        "inference_settings": sorted(scorer.inference),
         "seconds": round(time.time() - t0, 1),
     }
     (out / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")

@@ -69,7 +69,7 @@ class IntegratedGradients:
     """Integrated Gradients on the input embeddings of a sequence classification model."""
 
     def __init__(self, model, tokenizer, max_length: int = 256, n_steps: int = 50, baseline: str = "pad",
-                 step_batch: int | None = None):
+                 step_batch: int | None = None, preprocess=None):
         if baseline not in BASELINES:
             raise ValueError(f"baseline must be one of {BASELINES}, got '{baseline}'")
         if not getattr(tokenizer, "is_fast", False):
@@ -88,6 +88,8 @@ class IntegratedGradients:
         if fill is None:
             raise ValueError(f"Tokenizer has no {baseline} token")
         self.fill_id = fill
+        # Text transform applied before tokenising (e.g. the identity mask of a masked run).
+        self.preprocess = preprocess
 
     def _encode(self, text: str):
         return self.tokenizer(
@@ -98,12 +100,15 @@ class IntegratedGradients:
     def explain(self, text: str, labels: Sequence[str] = ("toxic",)) -> dict[str, dict]:
         """Attributions of one text to the logit of each label in `labels`.
 
-        Returns {label: result}. Each result has: words, attribution (per word), spans,
-        tokens, token_attribution, logit, baseline_logit, probability, delta (sum of
-        attributions minus the logit difference) and abs_delta.
+        Returns {label: result}. Each result has: text (as the model saw it, after
+        `preprocess`), words, attribution (per word), spans (into that text), tokens,
+        token_attribution, logit, baseline_logit, probability, delta (sum of attributions
+        minus the logit difference) and abs_delta.
         """
         import torch
 
+        if self.preprocess is not None:
+            text = self.preprocess(text)
         enc = self._encode(text)
         input_ids = enc["input_ids"].to(self.device)
         special = enc["special_tokens_mask"].bool().to(self.device)
@@ -143,6 +148,7 @@ class IntegratedGradients:
             diff = float(logit_x[t] - logit_x0[t])
             delta = float(token_attr.sum() - diff)
             results[label] = {
+                "text": text,
                 "words": words,
                 "attribution": word_attr,
                 "spans": spans,

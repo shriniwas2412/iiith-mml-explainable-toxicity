@@ -6,6 +6,7 @@ A scorer has `predict_proba(texts) -> array of shape (n, 6)` with columns in
     baseline:<path to model.joblib>
     hf:<directory saved by the training script>
     rnn:<model directory saved by scripts/15_vaidya_rnn.py>
+    frozen:<model directory saved by scripts/20_frozen_vs_finetuned.py> (frozen encoder + linear probe)
     detoxify:<original | unbiased | multilingual>
 """
 
@@ -71,10 +72,20 @@ class BaselineScorer:
 
 
 class TransformerScorer:
-    """A model directory written by `toxicity.train.train_model`."""
+    """A model directory written by `toxicity.train.train_model`.
+
+    If the folder has an `inference.json` (see `toxicity.localise.INFERENCE_FILE`), its
+    settings are applied every time the model scores text:
+      identity_mask  {"token", "patterns"}: identity terms are replaced by the token first
+                     (the model was trained on masked text; see toxicity.counterfactual)
+      ablate_heads   [[layer, head], ...]: those attention heads are zeroed (0-based)
+    """
 
     def __init__(self, model_dir: str, batch_size: int = 128, max_length: int = 256, device: str | None = None):
         from transformers import AutoModelForSequenceClassification, AutoTokenizer
+
+        from .counterfactual import IdentityMasker
+        from .localise import HeadAblation, read_inference_config
 
         self.tokenizer = AutoTokenizer.from_pretrained(model_dir)
         self.model = AutoModelForSequenceClassification.from_pretrained(model_dir).to(pick_device(device))
@@ -83,6 +94,36 @@ class TransformerScorer:
             raise ValueError(f"Model labels {saved} do not match {LABELS}")
         self.batch_size = batch_size
         self.max_length = max_length
+        self.inference = read_inference_config(model_dir)
+        mask = self.inference.get("identity_mask")
+        self.masker = IdentityMasker.from_dict(mask) if mask else None
+        heads = self.inference.get("ablate_heads") or []
+        self.ablation = HeadAblation(self.model, heads) if heads else None
+
+    def transform_text(self, text: str) -> str:
+        """The text as the model sees it (identity terms masked when the run was trained that way)."""
+        return self.masker(text) if self.masker else text
+
+    def predict_proba(self, texts: Sequence[str]) -> np.ndarray:
+        texts = [self.transform_text(t) for t in texts] if self.masker else texts
+        return predict_proba_transformer(self.model, self.tokenizer, texts, self.batch_size, self.max_length)
+
+
+class FrozenProbeScorer:
+    """A frozen pre-trained encoder with a linear probe (see `toxicity.frozen`)."""
+
+    masker = None
+    inference: dict = {}
+
+    def __init__(self, model_dir: str, batch_size: int = 128, max_length: int = 256, device: str | None = None):
+        from .frozen import load_frozen_probe
+
+        self.model, self.tokenizer, self.settings = load_frozen_probe(model_dir, device)
+        self.batch_size = batch_size
+        self.max_length = max_length
+
+    def transform_text(self, text: str) -> str:
+        return text
 
     def predict_proba(self, texts: Sequence[str]) -> np.ndarray:
         return predict_proba_transformer(self.model, self.tokenizer, texts, self.batch_size, self.max_length)
@@ -150,6 +191,8 @@ def load_scorer(spec: str, device: str | None = None):
         return TransformerScorer(value, device=device)
     if kind == "rnn":
         return RNNScorer(value, device=device)
+    if kind == "frozen":
+        return FrozenProbeScorer(value, device=device)
     if kind == "detoxify":
         return DetoxifyScorer(value, device=device)
-    raise ValueError(f"Unknown model kind '{kind}'. Use baseline, hf, rnn or detoxify.")
+    raise ValueError(f"Unknown model kind '{kind}'. Use baseline, hf, frozen, rnn or detoxify.")
